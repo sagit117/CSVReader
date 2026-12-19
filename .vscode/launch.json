@@ -2,13 +2,16 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug CMake Target",
+            "name": "Debug Example Main (LLDB)",
             "type": "lldb",
             "request": "launch",
-            "program": "${command:cmake.launchTargetPath}",
+            "program": "${workspaceFolder}/build-debug/example_main",
             "args": [],
             "cwd": "${workspaceFolder}",
-            "preLaunchTask": "CMake: build"
+            "preLaunchTask": "cmake-build-debug",
+            "env": {
+                "ASAN_OPTIONS": "detect_leaks=0"
+            }
         }
     ]
 }

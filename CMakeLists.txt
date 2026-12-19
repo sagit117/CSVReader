@@ -19,8 +19,18 @@ FetchContent_Declare(
     GIT_TAG master # Рекомендуется указать конкретный тег или хеш коммита
 )
 # Отключаем сборку примеров/тестов внутри самой библиотеки reflect (если такая опция есть)
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+# set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+# FetchContent_MakeAvailable(reflect)
+
+# Сохраняем ваше значение BUILD_EXAMPLES
+set(_CSVREADER_BUILD_EXAMPLES ${BUILD_EXAMPLES})
+
+# Временно ставим OFF для подпроекта reflect
+set(BUILD_EXAMPLES OFF)
 FetchContent_MakeAvailable(reflect)
+
+# Возвращаем ваше значение обратно
+set(BUILD_EXAMPLES ${_CSVREADER_BUILD_EXAMPLES})
 
 # Поиск исходных файлов библиотеки
 file(GLOB_RECURSE LIB_SOURCES CONFIGURE_DEPENDS 
