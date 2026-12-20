@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "csv_reader.h"
 #include "arena_allocator.h"
 #include "reflect.h"
@@ -7,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 // Вспомогательная функция для обрезки \r и \n
 static void trim_newline(char *str, ssize_t len) {
@@ -51,17 +53,16 @@ static char *next_csv_cell(char **cursor, char delimiter) {
     }
 
     // Случай 2: Обычное поле без кавычек
+    // Быстрый поиск разделителя в обычной ячейке (Случай 2):
     char *start = p;
-    while (*p && *p != delimiter) {
-        p++;
-    }
-
-    if (*p == delimiter) {
-        *p = '\0';
-        *cursor = p + 1;
+    char *delim_pos = strchr(p, delimiter);
+    if (delim_pos) {
+        *delim_pos = '\0';
+        *cursor = delim_pos + 1;
     } else {
         *cursor = NULL;
     }
+    return start;
 
     return start;
 }
@@ -99,21 +100,76 @@ static bool parse_strict_int32(const char *str, int32_t *out_val) {
     return true;
 }
 
+// Подсчитывает количество кавычек '"' в диапазоне [str, str + len)
+static size_t count_quotes(const char *str, size_t len) {
+    size_t quotes = 0;
+    const char *p = str;
+    const char *end = str + len;
+
+    while (p < end) {
+        const char *found = memchr(p, '"', (size_t)(end - p));
+        if (!found) break;
+        quotes++;
+        p = found + 1;
+    }
+    return quotes;
+}
+
 // Построчное чтение файла
 void read_line(FILE *file, csv_row_handler_t on_row, void *user_data) {
-    char *line = NULL;
-    size_t cap = 0;
+    char *record = NULL;      // Основной буфер для целой CSV-записи
+    size_t record_cap = 0;
+    
+    char *chunk = NULL;       // Временный буфер для дочитывания разорванных строк
+    size_t chunk_cap = 0;
+
     ssize_t len;
     size_t counter = 0;
 
-    while ((len = getline(&line, &cap, file)) != -1) {
-        trim_newline(line, len);
-        if (!on_row(counter, line, user_data)) {
+    while ((len = getline(&record, &record_cap, file)) != -1) {
+        size_t total_len = (size_t)len;
+        size_t quotes = count_quotes(record, total_len);
+
+        // Если число кавычек нечетное — запись продолжается на следующих строках файла
+        while (quotes % 2 != 0) {
+            ssize_t next_len = getline(&chunk, &chunk_cap, file);
+            if (next_len == -1) {
+                // Дошли до конца файла, а кавычка так и не закрылась (битый CSV)
+                break;
+            }
+
+            // Расширяем основной буфер record при необходимости
+            size_t needed = total_len + (size_t)next_len + 1;
+            if (needed > record_cap) {
+                size_t new_cap = record_cap * 2;
+                if (new_cap < needed) new_cap = needed;
+                char *new_buf = realloc(record, new_cap);
+                if (!new_buf) {
+                    free(chunk);
+                    free(record);
+                    return; // Ошибка нехватки памяти
+                }
+                record = new_buf;
+                record_cap = new_cap;
+            }
+
+            // Дописываем следующую строку в конец record (сохраняя внутренний \n ячейки!)
+            memcpy(record + total_len, chunk, (size_t)next_len + 1);
+            total_len += (size_t)next_len;
+            quotes += count_quotes(chunk, (size_t)next_len);
+        }
+
+        // Обрезаем \r и \n только в самом конце склеенной записи
+        trim_newline(record, (ssize_t)total_len);
+
+        if (!on_row(counter, record, user_data)) {
             break;
         }
         counter++;
     }
-    free(line);
+
+    free(chunk);
+    free(record);
 }
 
 bool parse_row_in_struct(char *row, char delimiter,
