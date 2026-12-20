@@ -1,4 +1,5 @@
 #include "csv_reader.h"
+#include "reflect.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -24,11 +25,17 @@ void read_line(FILE *file, csv_row_handler_t on_row) {
         trim_newline(line, len);
 
         if (!on_row(counter, line)) {
-            goto clean;
+            break;
         }
         counter++;
     }
-clean:
+    
     // Освобождаем память ОДИН раз после завершения цикла
     free(line);
+}
+
+void parse_row_in_struct(const char *row, const int *map_col_field_index, void *data, const RefField *fields) {
+    // printf("%s\n", row);
+
+    ref_set_from_str(data, &fields[0], row);
 }

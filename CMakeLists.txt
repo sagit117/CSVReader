@@ -11,28 +11,35 @@ option(BUILD_SHARED_LIBS "Собирать динамическую библио
 option(ENABLE_ASAN "Включить AddressSanitizer и UBSan" OFF)
 option(BUILD_EXAMPLES "Собирать примеры использования" ${PROJECT_IS_TOP_LEVEL})
 
-# Подключение внешней библиотеки reflect через FetchContent
+# ==========================================
+# Подключение внешних библиотек (FetchContent)
+# ==========================================
 include(FetchContent)
+
 FetchContent_Declare(
     reflect
     GIT_REPOSITORY https://github.com/sagit117/reflect
-    GIT_TAG master # Рекомендуется указать конкретный тег или хеш коммита
+    GIT_TAG master
 )
-# Отключаем сборку примеров/тестов внутри самой библиотеки reflect (если такая опция есть)
-# set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-# FetchContent_MakeAvailable(reflect)
 
-# Сохраняем ваше значение BUILD_EXAMPLES
+FetchContent_Declare(
+    arena_allocator
+    GIT_REPOSITORY https://github.com/sagit117/arena_allocator
+    GIT_TAG master
+)
+
+# Сохраняем ваше значение BUILD_EXAMPLES и отключаем сборку примеров у зависимостей
 set(_CSVREADER_BUILD_EXAMPLES ${BUILD_EXAMPLES})
-
-# Временно ставим OFF для подпроекта reflect
 set(BUILD_EXAMPLES OFF)
-FetchContent_MakeAvailable(reflect)
+
+FetchContent_MakeAvailable(reflect arena_allocator)
 
 # Возвращаем ваше значение обратно
 set(BUILD_EXAMPLES ${_CSVREADER_BUILD_EXAMPLES})
 
-# Поиск исходных файлов библиотеки
+# ==========================================
+# Сборка библиотеки CSVReader
+# ==========================================
 file(GLOB_RECURSE LIB_SOURCES CONFIGURE_DEPENDS 
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
 )
@@ -40,9 +47,13 @@ file(GLOB_RECURSE LIB_SOURCES CONFIGURE_DEPENDS
 add_library(${PROJECT_NAME} ${LIB_SOURCES})
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 
-# Подключение reflect к CSVReader
-# Используем PUBLIC, чтобы заголовки reflect были доступны и в коде, использующем CSVReader
-target_link_libraries(${PROJECT_NAME} PUBLIC reflect::reflect)
+# Подключение reflect и arena_allocator к CSVReader
+# Используем PUBLIC, чтобы заголовки зависимостей были доступны пользователям CSVReader
+target_link_libraries(${PROJECT_NAME} 
+    PUBLIC 
+        reflect::reflect
+        arena_allocator::arena_allocator
+)
 
 # Настройка путей к заголовкам
 target_include_directories(${PROJECT_NAME}
@@ -75,7 +86,9 @@ else()
     endif()
 endif()
 
+# ==========================================
 # Сборка примеров из папки example/
+# ==========================================
 if(BUILD_EXAMPLES)
     file(GLOB EXAMPLE_SOURCES CONFIGURE_DEPENDS 
         "${CMAKE_CURRENT_SOURCE_DIR}/example/*.c"
@@ -93,9 +106,8 @@ endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-# 1. Установка самой библиотеки CSVReader и зависимой цели reflect
-# Важно: имя таргета (reflect) должно совпадать с тем, что объявлено внутри репозитория reflect
-install(TARGETS ${PROJECT_NAME} reflect
+# 1. Установка самой библиотеки CSVReader и зависимых целей
+install(TARGETS ${PROJECT_NAME} reflect arena_allocator
     EXPORT ${PROJECT_NAME}Targets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -108,9 +120,11 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
-# 3. Копирование заголовочных файлов reflect (если CSVReader использует PUBLIC линковку)
-# Если reflect подключен как PRIVATE, этот блок можно удалить
+# 3. Копирование заголовочных файлов зависимостей (для PUBLIC-линковки)
 install(DIRECTORY "${reflect_SOURCE_DIR}/include/"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(DIRECTORY "${arena_allocator_SOURCE_DIR}/include/"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
